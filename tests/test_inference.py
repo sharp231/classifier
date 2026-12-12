@@ -1,11 +1,10 @@
 import numpy as np
 import pytest
 from PIL import Image
-from tensorflow import image
 
 import app as app_module
-from preprocessing import preprocess
 import inference as inference_module
+from preprocessing import preprocess
 
 
 class SequenceModel:
@@ -146,6 +145,8 @@ def test_predict_probabilities_rejects_empty_crop_ratios(tmp_path):
         [0.5, 0.5],
         [[0.1] * 10],
         [float("nan")] + [0.0] * 9,
+        [float("inf")] + [0.0] * 9,
+        [float("-inf")] + [0.0] * 9,
     ],
 )
 def test_predict_probabilities_rejects_invalid_output(tmp_path, output):
@@ -163,12 +164,12 @@ def test_predict_probabilities_rejects_invalid_output(tmp_path, output):
             class_count=10,
         )
 
-
 def test_predict_image_uses_baseline_by_default(tmp_path, monkeypatch):
     image_path = tmp_path / "baseline.png"
     Image.new("RGB", (64, 32), color="red").save(image_path)
 
     model = SequenceModel()
+    model.outputs = [[0.2, 0.5, 0.3] + [0.0] * 7]
     monkeypatch.setattr(app_module, "get_model", lambda: model)
 
     predictions = app_module.predict_image(image_path)
@@ -176,5 +177,11 @@ def test_predict_image_uses_baseline_by_default(tmp_path, monkeypatch):
     assert app_module.TTA_CROP_RATIOS == (1.0,)
     assert model.call_count == 1
     assert len(predictions) == 3
-    assert predictions[0]["label"] == "飛行機"
-    assert predictions[0]["probability"] == pytest.approx(90.0)
+    assert [prediction["label"] for prediction in predictions] == [
+        "自動車",
+        "鳥",
+        "飛行機",
+    ]
+    assert [prediction["probability"] for prediction in predictions] == pytest.approx(
+        [50.0, 30.0, 20.0]
+    )
