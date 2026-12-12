@@ -1,0 +1,164 @@
+{
+	"model": "image_classifier.h5",
+	"model_sha256": "f03c692788925181d6fe9fd9524494a900c3646c3253efb56857f427d3182365",
+	"environment": {
+		"os": "Windows-11-10.0.26300-SP0",
+		"cpu": "AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD",
+		"tensorflow": "2.21.0",
+		"keras": "3.14.0",
+		"numpy": "2.4.4"
+	},
+	"dataset_source": "https://www.cs.toronto.edu/~kriz/cifar.html",
+	"dataset_images_sha256": "f9b1e2130bab680db56eb06d886f7f1ad0f1183907ceff4659d1735c890f5b04",
+	"dataset_labels_sha256": "cec8a24a1e92aa2ecaa0bbd3dbfa86bf6cd8759fbd209a832824c8cf0afca9d5",
+	"python": "3.13.5",
+	"dataset": "CIFAR-10 test",
+	"selection": "first N images in dataset order",
+	"samples": 10000,
+	"timing_scope": "image preprocessing and model prediction",
+	"timing_excludes": [
+		"dataset loading",
+		"model loading",
+		"temporary PNG creation",
+		"warmup"
+	],
+	"previous_direct_input_accuracy_rounded": 0.652,
+	"evaluation_note": "The training script also uses this test set as validation_data.",
+	"results": {
+		"baseline": {
+			"model_calls_per_image": 1,
+			"crop_ratios": [1.0],
+			"samples": 10000,
+			"accuracy": 0.652,
+			"top3_accuracy": 0.9084,
+			"log_loss": 0.9817566795406377,
+			"elapsed_seconds": 762.0101962000008,
+			"milliseconds_per_image": 76.20101962000007,
+			"median_ms": 70.71709999945597,
+			"p95_ms": 108.74288499971951,
+			"per_class": {
+				"飛行機": {
+					"samples": 1000,
+					"correct": 656,
+					"accuracy": 0.656
+				},
+				"自動車": {
+					"samples": 1000,
+					"correct": 868,
+					"accuracy": 0.868
+				},
+				"鳥": {
+					"samples": 1000,
+					"correct": 493,
+					"accuracy": 0.493
+				},
+				"猫": {
+					"samples": 1000,
+					"correct": 598,
+					"accuracy": 0.598
+				},
+				"鹿": {
+					"samples": 1000,
+					"correct": 420,
+					"accuracy": 0.42
+				},
+				"犬": {
+					"samples": 1000,
+					"correct": 514,
+					"accuracy": 0.514
+				},
+				"カエル": {
+					"samples": 1000,
+					"correct": 787,
+					"accuracy": 0.787
+				},
+				"馬": {
+					"samples": 1000,
+					"correct": 701,
+					"accuracy": 0.701
+				},
+				"船": {
+					"samples": 1000,
+					"correct": 756,
+					"accuracy": 0.756
+				},
+				"トラック": {
+					"samples": 1000,
+					"correct": 727,
+					"accuracy": 0.727
+				}
+			}
+		},
+		"tta": {
+			"model_calls_per_image": 3,
+			"crop_ratios": [1.0, 0.8, 0.65],
+			"samples": 10000,
+			"accuracy": 0.5871,
+			"top3_accuracy": 0.8762,
+			"log_loss": 1.1642300386619149,
+			"elapsed_seconds": 2174.2647545,
+			"milliseconds_per_image": 217.42647545,
+			"median_ms": 203.230449998955,
+			"p95_ms": 298.2659250002143,
+			"per_class": {
+				"飛行機": {
+					"samples": 1000,
+					"correct": 572,
+					"accuracy": 0.572
+				},
+				"自動車": {
+					"samples": 1000,
+					"correct": 813,
+					"accuracy": 0.813
+				},
+				"鳥": {
+					"samples": 1000,
+					"correct": 577,
+					"accuracy": 0.577
+				},
+				"猫": {
+					"samples": 1000,
+					"correct": 677,
+					"accuracy": 0.677
+				},
+				"鹿": {
+					"samples": 1000,
+					"correct": 283,
+					"accuracy": 0.283
+				},
+				"犬": {
+					"samples": 1000,
+					"correct": 478,
+					"accuracy": 0.478
+				},
+				"カエル": {
+					"samples": 1000,
+					"correct": 640,
+					"accuracy": 0.64
+				},
+				"馬": {
+					"samples": 1000,
+					"correct": 541,
+					"accuracy": 0.541
+				},
+				"船": {
+					"samples": 1000,
+					"correct": 742,
+					"accuracy": 0.742
+				},
+				"トラック": {
+					"samples": 1000,
+					"correct": 548,
+					"accuracy": 0.548
+				}
+			}
+		}
+	},
+	"accuracy_difference_percentage_points": -6.490000000000007,
+	"comparison": {
+		"improved": 483,
+		"regressed": 1132,
+		"both_correct": 5388,
+		"both_incorrect": 2997
+	}
+}
