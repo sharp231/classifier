@@ -11,7 +11,7 @@ from time import perf_counter
 import numpy as np
 from PIL import Image
 
-from app import LABELS, MODEL_PATH, get_model
+from app import LABELS, MODEL_PATH, get_model, initialize_model
 from inference import PredictionModel, predict_probabilities
 
 
@@ -86,6 +86,8 @@ def main() -> None:
 
     if not 1 <= args.limit <= 10_000:
         parser.error("--limit must be between 1 and 10000")
+
+    initialize_model()
 
     import tensorflow as tf  # type: ignore[import-untyped]
 

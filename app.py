@@ -1,29 +1,25 @@
 import logging
 import os
 import warnings
-from uuid import uuid4
 from pathlib import Path
-from typing import TypedDict
+from typing import BinaryIO, TypedDict
 
 from inference import predict_probabilities
 
 #  【設定】TensorFlowのログ（oneDNNなどの通知）を抑制
 os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"  # 警告以外は表示しない
-import keras
+import keras  # type: ignore[import-untyped]
 import numpy as np
 from flask import (
     Flask,
     request,
-    redirect,
-    url_for,
+    jsonify,
     render_template,
-    send_from_directory,
 )
 from PIL import Image, UnidentifiedImageError
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
-from werkzeug.utils import secure_filename
 
 # ===== ロギング設定 (チーム開発仕様) =====
 logging.basicConfig(
@@ -34,15 +30,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
-# ディレクトリ構成の変更
-DATA_DIA = BASE_DIR / "data"
-UPLOAD_FOLDER = DATA_DIA / "uploads"
-# 将来用（ログ保存など）
-RESULTS_FOLDER = DATA_DIA / "results"
 MODEL_PATH = BASE_DIR / "image_classifier.h5"
-
-UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
-RESULTS_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -85,13 +73,12 @@ TTA_CROP_RATIOS = (1.0,)
 
 app = Flask(__name__)
 app.config.update(
-    UPLOAD_FOLDER=str(UPLOAD_FOLDER),
     MAX_CONTENT_LENGTH=MAX_REQUEST_SIZE,
+    MAX_FORM_PARTS=8,
 )
 
-# ===== 遅延ロード（起動を止めない）=====
-model = None
-model_error = None
+# ===== 起動時に初期化した推論モデルを保持 =====
+model: keras.Model | None = None
 
 
 class UploadValidationError(Exception):
@@ -103,31 +90,34 @@ class UploadValidationError(Exception):
         self.status_code = status_code
 
 
-def get_model():
-    global model, model_error
+def initialize_model() -> None:
+
+    global model
+
     if model is not None:
-        return model
-    if model_error is not None:
-        raise model_error
+        return
 
-    try:
-        # モデルのロード
-        model = keras.saving.load_model(MODEL_PATH, compile=False)
+    loaded_model = keras.saving.load_model(
+        MODEL_PATH,
+        compile=False,
+    )
 
-        # 英語ログ出力
-        logger.info("Model loaded successfully: %s", MODEL_PATH)
-        logger.info(
-            "Model shape: input=%s output=%s",
-            model.input_shape,
-            model.output_shape,
-        )
-        return model
+    logger.info(
+        "Model shape: input=%s output=%s",
+        loaded_model.input_shape,
+        loaded_model.output_shape,
+    )
 
-    except Exception as e:
-        model_error = e
-        # エラーログも英語で詳細に出力
-        logger.error(f"Failed to load model: {repr(e)}")
-        raise
+    model = loaded_model
+
+    logger.info("Model loaded successfully")
+
+
+def get_model() -> keras.Model:
+    if model is None:
+        raise RuntimeError("Model is not initialized")
+
+    return model
 
 
 def get_file_extension(filename):
@@ -268,11 +258,7 @@ def validate_image_content(
         OSError,
         ValueError,
     ) as error:
-        logger.warning(
-            "Invalid image content: filename=%s error=%s",
-            secure_filename(uploaded_file.filename or ""),
-            type(error).__name__,
-        )
+        logger.warning("Invalid image content: error=%s", type(error).__name__)
         raise UploadValidationError(
             "有効なPNGまたはJPEG画像ではありません。",
             status_code=400,
@@ -303,42 +289,9 @@ def validate_uploaded_file(uploaded_file: FileStorage) -> None:
     )
 
 
-def save_validated_upload(
-    uploaded_file: FileStorage,
-    upload_folder: Path,
-) -> tuple[str, Path]:
-    """
-    検証済み画像をUUID名で保存する
-    この関数を呼ぶ前にvalidate_uploaded_file()を実行する。
-    """
-    original_filename = uploaded_file.filename or ""
-    extension = get_file_extension(original_filename)
-
-    if extension not in ALLOWED_EXTENSIONS:
-        raise RuntimeError("Validated upload has an unexpected extension")
-
-    upload_folder.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    stored_filename = f"{uuid4().hex}{extension}"
-    filepath = upload_folder / stored_filename
-
-    try:
-        uploaded_file.stream.seek(0)
-        uploaded_file.save(filepath)
-
-    except Exception:
-        filepath.unlink(missing_ok=True)
-        raise
-
-    return stored_filename, filepath
-
-
-def predict_image(filepath: str | Path) -> list[dict[str, float | str]]:
+def predict_image(image_stream: BinaryIO) -> list[dict[str, float | str]]:
     averaged_prediction = predict_probabilities(
-        filepath,
+        image_stream,
         model=get_model(),
         crop_ratios=TTA_CROP_RATIOS,
         class_count=len(LABELS),
@@ -351,7 +304,7 @@ def predict_image(filepath: str | Path) -> list[dict[str, float | str]]:
     )
 
     sorted_indices = np.argsort(averaged_prediction)[::-1]
-    predictions = []
+    predictions: list[dict[str, float | str]] = []
 
     for index in sorted_indices[:RESULT_COUNT]:
         label_index = int(index)
@@ -367,21 +320,39 @@ def predict_image(filepath: str | Path) -> list[dict[str, float | str]]:
     return predictions
 
 
+@app.after_request
+def set_security_headers(response):
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self'; style-src 'self'; "
+        "img-src 'self' blob:; connect-src 'self'; form-action 'self'; "
+        "base-uri 'none'; frame-ancestors 'none'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.endpoint == "result":
+        response.headers["Cache-Control"] = "no-store"
+        response.vary.add("Accept")
+    return response
+
+
+def wants_json() -> bool:
+    return (
+        request.accept_mimetypes["application/json"]
+        > request.accept_mimetypes["text/html"]
+    )
+
+
+def upload_error(message: str, status_code: int):
+    if wants_json():
+        return jsonify(error=message), status_code
+    return render_template("index.html", error_message=message), status_code
+
+
 @app.errorhandler(RequestEntityTooLarge)
-def handle_file_too_large(error):
-    logger.warning("Upload request exceeded maximum content length")
-    return render_template(
-        "index.html",
-        error_message="ファイルサイズは5MB以下にしてください。",
-    ), 413
-
-
-# data/uploads 画像を表示するため
-@app.route("/uploads/<filename>")
-def uploaded_file(filename):
-    return send_from_directory(
-        app.config["UPLOAD_FOLDER"],
-        filename,
+def handle_request_too_large(error):
+    logger.warning("Upload request exceeded multipart limits")
+    return upload_error(
+        "アップロードの上限を超えました。5MB以下の画像を1枚選択してください。",
+        413,
     )
 
 
@@ -392,73 +363,41 @@ def index():
 
 @app.route("/result", methods=["POST"])
 def result():
-    if "file" not in request.files:
-        logger.warning("No file part in request")
-        return render_template(
-            "index.html",
-            error_message="画像ファイルを選択してください。",
-        ), 400
+    uploaded_files = request.files.getlist("file")
+    if len(uploaded_files) != 1 or len(request.files) != 1:
+        return upload_error("画像ファイルを1枚選択してください。", 400)
 
-    uploaded_file = request.files["file"]
-
+    uploaded_file = uploaded_files[0]
     try:
         validate_uploaded_file(uploaded_file)
-
     except UploadValidationError as error:
         logger.warning(
             "Upload validation failed: status=%s message=%s",
             error.status_code,
             error.message,
         )
-        return render_template(
-            "index.html",
-            error_message=error.message,
-        ), error.status_code
-
-    uploaded_folder = Path(app.config["UPLOAD_FOLDER"])
-    filepath: Path | None = None
-    stored_filename: str | None = None
+        return upload_error(error.message, error.status_code)
 
     try:
-        stored_filename, filepath = save_validated_upload(
-            uploaded_file,
-            uploaded_folder,
+        predictions = predict_image(uploaded_file.stream)
+    except Exception as error:
+        logger.error(
+            "Image classification failed: error=%s",
+            type(error).__name__,
         )
-        logger.info(
-            "File uploaded successfully: filename=%s mime=%s",
-            stored_filename,
-            uploaded_file.mimetype,
-        )
+        return upload_error("画像の判定中にエラーが発生しました。", 500)
 
-        predictions = predict_image(filepath)
-
-    except Exception:
-        logger.exception(
-            "Image classification failed: filename=%s",
-            stored_filename or "not-saved",
-        )
-        if filepath is not None:
-            filepath.unlink(missing_ok=True)
-
-        return render_template(
-            "index.html",
-            error_message="画像の判定中にエラーが発生しました。",
-        ), 500
-
-    image_url = url_for(
-        "uploaded_file",
-        filename=stored_filename,
-    )
-    return render_template(
-        "result.html",
-        predictions=predictions,
-        filepath=image_url,
-    )
+    if wants_json():
+        return jsonify(predictions=predictions)
+    return render_template("result.html", predictions=predictions)
 
 
 if __name__ == "__main__":
+    initialize_model()
+
     logger.info("Starting Flask development server")
-    app.run(debug=True, port=5000)
+
+    app.run(debug=True, port=5000, use_reloader=False)
 
 # コード内のコメント: 日本語でOK（日本人チームなら理解しやすさ優先）。
 
