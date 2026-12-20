@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 import numpy as np
 
@@ -15,7 +15,7 @@ class PredictionModel(Protocol):
 
 
 def predict_probabilities(
-    filepath: str | Path,
+    filepath: str | Path | BinaryIO,
     model: PredictionModel,
     crop_ratios: tuple[float, ...],
     class_count: int,

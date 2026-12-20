@@ -11,3 +11,12 @@ __pycache__/
 .venv/
 .uv-cache/
 .DS_Store
+
+# ローカルの評価出力
+/evaluation_100.json
+/reports/tta-evaluation-100*.json
+/reports/tta-evaluation.json
+
+# 試作ファイル
+/main.py
+/test.js

@@ -3,8 +3,6 @@ from io import BytesIO
 import pytest
 from PIL import Image
 from werkzeug.datastructures import FileStorage
-from uuid import UUID
-from pathlib import Path
 
 import app as app_model
 
@@ -87,57 +85,6 @@ def test_rejects_mime_and_image_format_mismatch():
     assert error_info.value.message == "MIMEタイプと画像形式が一致しません。"
 
 
-def test_saves_validated_upload_uuid_name(tmp_path):
-    uploaded_file = create_uploaded_file(
-        stream=create_image_stream("PNG"),
-        filename="sample.png",
-        content_type="image/png",
-    )
-    app_model.validate_uploaded_file(uploaded_file)
-
-    sorted_filename, filepath = app_model.save_validated_upload(
-        uploaded_file,
-        tmp_path,
-    )
-
-    assert filepath.exists()
-    assert filepath.parent == tmp_path
-    assert filepath.name == sorted_filename
-    assert sorted_filename != "sample.png"
-    assert filepath.suffix == ".png"
-
-    UUID(filepath.stem)
-
-
-def test_removes_partial_file_when_save_fails(
-    monkeypatch,
-    tmp_path,
-):
-    uploaded_file = create_uploaded_file(
-        stream=create_image_stream("PNG"),
-        filename="sample.png",
-        content_type="image/png",
-    )
-    app_model.validate_uploaded_file(uploaded_file)
-
-    def failing_save(self, destination, buffer_size=16384):
-        destination_path = Path(destination)
-        destination_path.write_bytes(b"partial")
-        raise OSError("simulated storage failure")
-
-    monkeypatch.setattr(
-        FileStorage,
-        "save",
-        failing_save,
-    )
-    with pytest.raises(OSError, match="simulated storage failure"):
-        app_model.save_validated_upload(
-            uploaded_file,
-            tmp_path,
-        )
-    assert list(tmp_path.iterdir()) == []
-
-
 def test_upload_validation_error_keeps_public_error_data():
     error = app_model.UploadValidationError(
         "テスト用エラーです。",
@@ -194,3 +141,27 @@ def test_rejects_image_over_dimension_limit(monkeypatch):
         app_model.validate_uploaded_file(uploaded_file)
 
     assert error.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [(4096, 1), (1, 4096), (4000, 4000)],
+)
+def test_accepts_image_at_dimension_limits(width, height):
+    app_model.validate_image_dimensions(width, height)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "expected_message"),
+    [
+        (4097, 1, "画像の縦横サイズが上限を超えています。"),
+        (1, 4097, "画像の縦横サイズが上限を超えています。"),
+        (4000, 4001, "画像の総ピクセル数が上限を超えています。"),
+    ],
+)
+def test_rejects_image_above_dimension_limits(width, height, expected_message):
+    with pytest.raises(app_model.UploadValidationError) as error:
+        app_model.validate_image_dimensions(width, height)
+
+    assert error.value.status_code == 400
+    assert error.value.message == expected_message
