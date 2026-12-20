@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -7,7 +8,7 @@ IMAGE_SIZE = 32
 
 
 def preprocess(
-    filepath: str | Path,
+    filepath: str | Path | BinaryIO,
     image_size: int = IMAGE_SIZE,
     crop_right_ratio: float = 1.0,
 ) -> tuple[np.ndarray, Image.Image]:
